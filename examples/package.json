@@ -1,0 +1,14 @@
+{
+  "private": true,
+  "scripts": {
+    "tall": "remotion render Films.jsx Sine out/Sine.mp4 --concurrency=4",
+    "wide": "remotion render Films.jsx Dune out/Dune.mp4 --concurrency=4",
+    "render": "npm run tall && npm run wide"
+  },
+  "dependencies": {
+    "@remotion/cli": "4.0.549",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "remotion": "4.0.549"
+  }
+}

@@ -1,0 +1,61 @@
+# Video Director
+
+让 AI 编程助手根据视频需求选工具、做分镜、检查成片，并在本机积累可复用的制作经验。安装名为 `product-video`，无需特定技能管理器。
+
+![示例画面，左侧为虚构香水品牌广告，右侧为正弦函数讲解](examples/preview.jpg)
+
+[下载源码](https://github.com/gengu312/video-director/archive/refs/heads/main.zip) · [查看技能](skills/product-video/SKILL.md) · [编辑示例](examples/Films.jsx) · [MIT 许可证](LICENSE)
+
+## 直接描述想要的结果
+
+- 「用这份录屏做一分钟新手教程，保留真实点击顺序，加步骤字幕。」
+- 「把这篇文章做成 30 秒竖屏讲解，先给我看分镜。」
+- 「做一支无声品牌短片，让产品先出现，最后停两秒展示品牌。」
+- 「只改第 8 至 12 秒的转场，原来的旁白不要动。」
+
+## 安装和检查
+
+下载源码并解压，将 `skills/product-video` 整个目录导入助手的技能管理器，或复制到该助手支持的个人技能目录。已有同名技能时先比较内容，避免重复安装。新会话可直接描述需求，没被选中时点名 `product-video`。技能由助手执行，不常驻监听文件。
+
+需要 Python 3.9+，成片检查用 `ffprobe`，转码用 FFmpeg。示例工程另需 Node.js、npm、运行 Remotion 所需浏览器和中文字体。在仓库根目录运行以下命令。
+
+```bash
+python3 skills/product-video/scripts/doctor.py --project examples
+cd examples
+npm ci
+npm run render
+```
+
+`doctor.py` 可加 `--skills-dir` 指定助手实际使用的技能目录，检查工具所在路径与可选技能文件，不执行第三方安装。仅在制作需要时读取可用的镜头库、配音、混剪和 Remotion 指南。缺少某项时，助手按可用素材和工具调整做法。
+
+## 两个可编辑示例
+
+`examples/Films.jsx` 使用代码绘制画面，不引用客户文件或外部图片。`npm run tall` 生成 8 秒竖屏数学讲解 `out/Sine.mp4`，`npm run wide` 生成 7 秒横屏虚构香水广告 `out/Dune.mp4`。两者均为 30 fps 静音片。可改 `defaultProps` 调整颜色、品牌与文案。另有 `skills/product-video/assets/FieldTrace.jsx`，适合演示表格数据核对。
+
+## 每次如何积累经验
+
+1. 助手在开工时按视频类型和项目目录读取经验。项目目录用绝对路径的摘要区分，移动项目后会按新项目处理。不同客户请使用不同目录。
+2. 验收加上 `--review` 和 `--project`。同一项目、类型、输出路径和检查参数下，失败后复测通过，检查脚本自动保存对应的通用检查建议。只有成功或只有失败都不会产生新经验。单独检查文件时省略这两个参数即可。
+3. 画面和声音由助手验片后提炼，只有值得复用的做法才写入。用户明确表达偏好后才记偏好。默认只在当前项目读取。通用经验需去掉项目事实，再显式使用 `--generalized`。相同条目按不同项目计数，重复跑同一项目不会增加验证数。语义近似由助手判断，脚本只做文本规范化去重。
+4. 跨项目验证次数较多的经验优先展示。复盘不会自动改动技能源码、发布组件、训练模型或上传素材。技能是否被调用、人工反馈是否被采纳取决于运行它的助手。只要分镜或不希望记录时可以直接说明。
+
+在仓库根目录可以直接试验。用临时目录隔离练习数据。
+
+```bash
+export VIDEO_DIRECTOR_HOME="$(mktemp -d)"
+scripts=skills/product-video/scripts
+python3 "$scripts/check_video.py" examples/out/Sine.mp4 --project examples --review explainer --fps 30 --size 900x1600 --max-seconds 8
+printf '%s\n' '讲解变化的数值时，同一个参数驱动画面和读数，抽查峰值与终点。' | python3 "$scripts/review.py" learn explainer --project examples --category recipe
+python3 "$scripts/review.py" recall explainer --project examples
+unset VIDEO_DIRECTOR_HOME
+```
+
+真实记录默认存放在 `~/.local/share/video-director/reviews.sqlite3`，不放入技能包。它是本机明文数据库，项目筛选用于避免误用，不能隔离同一系统账户的不同进程。文本过滤只能拦截部分明显敏感内容，写入前仍需去除身份、商业数据和原文。不要把存储位置设在源码仓库、共享文件夹或云盘中。
+
+用 `recall` 查看编号，再用 `python3 skills/product-video/scripts/review.py forget explainer --project examples --id 1` 删除对应项目的指定记录。将编号、目录和类型替换为实际值。删除通用记录还需加 `--generalized`，会影响本机所有项目，请先核对。
+
+## 共享边界
+
+技能可选用 [Video Shotcraft](https://github.com/Vincentwei1021/video-shotcraft)、[Remotion Skills](https://github.com/remotion-dev/skills) 和 [OpenScreen](https://github.com/getopenscreen/openscreen)。它们由用户独立安装，分别遵守上游许可。`hybrid-keynote-video` 和 `zh-keynote-voiceover` 为可选的本地扩展。仓库不包含这些技能或应用。
+
+本仓库的原创代码、文档和示例按 [MIT 许可证](LICENSE) 发布。分发时请保留版权声明和许可文本。使用示例所依赖的 [Remotion](https://github.com/remotion-dev/remotion) 前请单独核对其许可证。分享自己的改版前，检查是否包含私有经验库、客户素材或安装缓存。

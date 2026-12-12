@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+.DS_Store
+node_modules/
+out/
+.env*
+*.sqlite*
+*.db*
+*.mp4
+*.mov
+private/
