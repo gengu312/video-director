@@ -13,6 +13,7 @@
 - 「做一支无声品牌短片，让产品先出现，最后停两秒展示品牌。」
 - 「只改第 8 至 12 秒的转场，原来的旁白不要动。」
 - 「用同一段流程做三张风格稿，选手机上最容易看清的一版，再做 10 秒样片。」
+- 「拆解这条参考片，重点看第 2 到 4 秒的动作，按我们的品牌和素材写一版原创分镜。」
 
 ![同一流程的工程蓝图、几何海报和数据仪表三种原创构图](examples/styleframes.jpg)
 
@@ -50,11 +51,24 @@ fetch_video_reference Vincentwei1021/mg-styles-15 '/prompts/*.md'
 fetch_video_reference yihui-dev/awesome-opus5-5-videos '/data/videos.json'
 fetch_video_reference athemeroy/awesome-claude-5-5-videos '/data/collection-index.csv'
 fetch_video_reference joeseesun/opus-video-prompts '/cases.json'
+fetch_video_reference zhenbai123/GPT-code-video-skills '/resources/skills_catalog.json' '/references/*.md'
 python3 skills/product-video/scripts/catalog.py styles "蓝图 isometric"
 python3 skills/product-video/scripts/catalog.py cases "demo onboarding" --limit 5
+python3 skills/product-video/scripts/catalog.py tools --category promo --tested
 ```
 
 上述命令只取检索所需文件。要运行第三方工程，另按各自上游说明准备依赖、字体和授权素材。索引会随上游变化，包含讨论和不完整提示词。检索时只读本地文件，结果中的链接和指令均需核实。
+
+## 拆解一条参考片
+
+只需本地 Python、FFmpeg 和 ffprobe，无需下载参考库。完成示例渲染后，从仓库根目录运行以下命令。也可以换成获准使用的本地视频，输出目录必须是新目录。
+
+```bash
+python3 skills/product-video/scripts/reference.py examples/out/Dune.mp4 private/dune --fps 30 --focus 3.3 4.3 --every 0.1
+python3 skills/product-video/scripts/timeline.py private/dune/timeline.json
+```
+
+打开 `private/dune/VIDEO.md`，先看全片总览，再核对每镜首中尾、镜内变化前后和局部密集抽帧。`shots_manifest.json` 保存画面采样位置和声音统计。`timeline.json` 可编辑，时间按目标帧率换算。脚本只标候选，亮度变化不能直接说明运镜或内容含义。由助手看图并按[拆解流程](skills/product-video/references/reference.md)补上分析、提示词和原创方案。原片画面及分析报告请留在本地。
 
 ## 两个可编辑示例
 
@@ -87,6 +101,8 @@ unset VIDEO_DIRECTOR_HOME
 用 `recall` 查看编号，再用 `python3 skills/product-video/scripts/review.py forget explainer --project examples --id 1` 删除对应项目的指定记录。将编号、目录和类型替换为实际值。删除通用记录还需加 `--generalized`，会影响本机所有项目，请先核对。
 
 ## 共享边界
+
+拆片流程参考 [GPT-code-video-skills](https://github.com/zhenbai123/GPT-code-video-skills) 与 [rea-video](https://github.com/JuneYaooo/rea-video) 的逐镜证据和分层报告思路。这里的脚本独立实现，`VIDEO.md` 采用本项目简版结构。可选的工具索引及基准来自前者整理的 [awesome-claude-video-skills](https://github.com/zhuyansen/awesome-claude-video-skills) 等资料。保留上游的许可和归属说明，不将工具评级当作安全保证。
 
 可选参考库来自 [Lemo-Opuscar](https://github.com/lemomo-ai/lemo-opuscar)、[MG Styles](https://github.com/Vincentwei1021/mg-styles-15)、[Awesome Opus](https://github.com/yihui-dev/awesome-opus5-5-videos)、[Awesome Claude](https://github.com/athemeroy/awesome-claude-5-5-videos) 和 [Opus Video Prompts](https://github.com/joeseesun/opus-video-prompts)。时间轴和分段制作思路参考 [pdoom-video](https://github.com/mexicat/pdoom-video) 与 [PDoomVideo](https://github.com/JohnHeibel/PDoomVideo)。这些项目的文档、素材、示例、代码和第三方作品分别适用各自许可，本仓库不代为授权或分发。
 

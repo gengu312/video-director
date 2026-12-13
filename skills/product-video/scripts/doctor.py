@@ -25,8 +25,12 @@ def main():
         (folder / "Openscreen.app").is_dir() for folder in
         (Path("/Applications"), Path.home() / "Applications"))
     catalog = search(source_root(), "all", "", 0)
-    print(json.dumps({"tools": tools, "skills": skills, "catalog": catalog["counts"],
-                      "catalog_errors": catalog["errors"]}, ensure_ascii=False, indent=2))
+    index = search(source_root(), "tools", "", 0)
+    summary = {key: index[key] for key in ("snapshot_date", "tested", "benchmarks", "security_summary")
+               if key in index}
+    print(json.dumps({"tools": tools, "skills": skills, "catalog": catalog["counts"] | index["counts"],
+                      "catalog_errors": catalog["errors"] | index["errors"],
+                      "tool_catalog": summary}, ensure_ascii=False, indent=2))
 
 
 if __name__ == "__main__":
