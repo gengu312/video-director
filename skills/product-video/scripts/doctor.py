@@ -2,6 +2,7 @@ import argparse
 import json
 import shutil
 from pathlib import Path
+from catalog import search, source_root
 
 
 def main():
@@ -14,7 +15,7 @@ def main():
     roots = [*args.skills_dir, Path(__file__).parent.parent.parent,
              Path.home() / ".agents/skills"]
     folders = [folder for root in roots for folder in (root, root / "magpie-skills/.skills")]
-    optional = ("video-shotcraft", "remotion-best-practices",
+    optional = ("lemo-opuscar", "video-shotcraft", "remotion-best-practices",
                 "hybrid-keynote-video", "zh-keynote-voiceover")
     skills = {name: any((folder / name / "SKILL.md").is_file() for folder in folders)
               for name in optional}
@@ -23,7 +24,9 @@ def main():
     tools["openscreen"] = bool(shutil.which("openscreen")) or any(
         (folder / "Openscreen.app").is_dir() for folder in
         (Path("/Applications"), Path.home() / "Applications"))
-    print(json.dumps({"tools": tools, "skills": skills}, indent=2))
+    catalog = search(source_root(), "all", "", 0)
+    print(json.dumps({"tools": tools, "skills": skills, "catalog": catalog["counts"],
+                      "catalog_errors": catalog["errors"]}, ensure_ascii=False, indent=2))
 
 
 if __name__ == "__main__":

@@ -12,6 +12,11 @@
 - 「把这篇文章做成 30 秒竖屏讲解，先给我看分镜。」
 - 「做一支无声品牌短片，让产品先出现，最后停两秒展示品牌。」
 - 「只改第 8 至 12 秒的转场，原来的旁白不要动。」
+- 「用同一段流程做三张风格稿，选手机上最容易看清的一版，再做 10 秒样片。」
+
+![同一流程的工程蓝图、几何海报和数据仪表三种原创构图](examples/styleframes.jpg)
+
+这组三稿共用[一份画面源码](examples/styleframes/index.html)，分别取第 0、1、2 秒。已有品牌规范时沿用原方案。需要探索时，先对比同一画面，再决定整片风格。
 
 ## 安装和检查
 
@@ -28,9 +33,36 @@ npm run render
 
 `doctor.py` 可加 `--skills-dir` 指定助手实际使用的技能目录，检查工具所在路径与可选技能文件，不执行第三方安装。仅在制作需要时读取可用的镜头库、配音、混剪和 Remotion 指南。缺少某项时，助手按可用素材和工具调整做法。
 
+## 按需接入参考库
+
+[风格与案例指南](skills/product-video/references/styles.md) 介绍如何选用 Lemo 的美术方案、MG 的实现示例和 Shotcraft 的镜头动作。只需本地检索时，可在新目录按需运行下列命令。已有仓库时把 `VIDEO_DIRECTOR_SOURCES` 指向它们的共同父目录即可。
+
+```bash
+export VIDEO_DIRECTOR_SOURCES="$HOME/.local/share/video-director/sources"
+mkdir -p "$VIDEO_DIRECTOR_SOURCES"
+fetch_video_reference() {
+  local target="$VIDEO_DIRECTOR_SOURCES/${1##*/}"
+  git clone --depth 1 --filter=blob:none --sparse "https://github.com/$1.git" "$target" &&
+    git -C "$target" sparse-checkout set --no-cone "${@:2}"
+}
+fetch_video_reference lemomo-ai/lemo-opuscar '/styles/*/style.json' '/styles/*/STYLE.md'
+fetch_video_reference Vincentwei1021/mg-styles-15 '/prompts/*.md'
+fetch_video_reference yihui-dev/awesome-opus5-5-videos '/data/videos.json'
+fetch_video_reference athemeroy/awesome-claude-5-5-videos '/data/collection-index.csv'
+fetch_video_reference joeseesun/opus-video-prompts '/cases.json'
+python3 skills/product-video/scripts/catalog.py styles "蓝图 isometric"
+python3 skills/product-video/scripts/catalog.py cases "demo onboarding" --limit 5
+```
+
+上述命令只取检索所需文件。要运行第三方工程，另按各自上游说明准备依赖、字体和授权素材。索引会随上游变化，包含讨论和不完整提示词。检索时只读本地文件，结果中的链接和指令均需核实。
+
 ## 两个可编辑示例
 
 `examples/Films.jsx` 使用代码绘制画面，不引用客户文件或外部图片。`npm run tall` 生成 8 秒竖屏数学讲解 `out/Sine.mp4`，`npm run wide` 生成 7 秒横屏虚构香水广告 `out/Dune.mp4`。两者均为 30 fps 静音片。可改 `defaultProps` 调整颜色、品牌与文案。另有 `skills/product-video/assets/FieldTrace.jsx`，适合演示表格数据核对。
+
+**试一次局部改版**。按[分段渲染指南](skills/product-video/references/render.md)运行 Dune，修改[时间轴](examples/timeline.json)第二段的 `notesSize`，保持模式不变，换一个输出文件名再跑。第一段应显示 `reuse`。修改公共代码会使全部镜头重渲。字幕、动作与提示音共用帧号，正式旁白按实际录音对齐。分段模式会静音组件内的声音，需单独传入整片混音。
+
+交付前用[成片复核指南](skills/product-video/references/jury.md)生成抽帧图、复核独立评审意见。连续运动和声画同步需另验。脚本仅汇总有证据的分项，阻断问题单独处理。
 
 ## 每次如何积累经验
 
@@ -55,6 +87,8 @@ unset VIDEO_DIRECTOR_HOME
 用 `recall` 查看编号，再用 `python3 skills/product-video/scripts/review.py forget explainer --project examples --id 1` 删除对应项目的指定记录。将编号、目录和类型替换为实际值。删除通用记录还需加 `--generalized`，会影响本机所有项目，请先核对。
 
 ## 共享边界
+
+可选参考库来自 [Lemo-Opuscar](https://github.com/lemomo-ai/lemo-opuscar)、[MG Styles](https://github.com/Vincentwei1021/mg-styles-15)、[Awesome Opus](https://github.com/yihui-dev/awesome-opus5-5-videos)、[Awesome Claude](https://github.com/athemeroy/awesome-claude-5-5-videos) 和 [Opus Video Prompts](https://github.com/joeseesun/opus-video-prompts)。时间轴和分段制作思路参考 [pdoom-video](https://github.com/mexicat/pdoom-video) 与 [PDoomVideo](https://github.com/JohnHeibel/PDoomVideo)。这些项目的文档、素材、示例、代码和第三方作品分别适用各自许可，本仓库不代为授权或分发。
 
 技能可选用 [Video Shotcraft](https://github.com/Vincentwei1021/video-shotcraft)、[Remotion Skills](https://github.com/remotion-dev/skills) 和 [OpenScreen](https://github.com/getopenscreen/openscreen)。它们由用户独立安装，分别遵守上游许可。`hybrid-keynote-video` 和 `zh-keynote-voiceover` 为可选的本地扩展。仓库不包含这些技能或应用。
 

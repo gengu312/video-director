@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="zh">
+<meta charset="utf-8">
+<title>同一分镜的三种构图</title>
+<style>body{margin:0;background:#111}canvas{display:block;width:100vw;height:100vh}</style>
+<canvas width="1280" height="720"></canvas>
+<script>
+const context = document.querySelector('canvas').getContext('2d')
+const palettes = [
+  ['#113c63','#eff9ff','#7ae6db','工程蓝图'],
+  ['#faf2e3','#272742','#e84b24','几何海报'],
+  ['#171c29','#e8f4ee','#a4f5b5','数据仪表']
+]
+function line(points, color, stroke=3) {
+  context.beginPath()
+  for (const point of points) context.lineTo(...point)
+  context.strokeStyle=color
+  context.lineWidth=stroke
+  context.stroke()
+}
+window.render = seconds => {
+  const index = Math.min(2, Math.floor(seconds))
+  const [paper, ink, accent, name] = palettes[index]
+  context.fillStyle=paper
+  context.fillRect(0,0,1280,720)
+  if (index!==1) {
+    for (let offset=0;offset<1280;offset+=40) {
+      line([[offset,0],[offset,720]],ink+'12',1)
+      line([[0,offset],[1280,offset]],ink+'12',1)
+    }
+  }
+  const text=(value,left,top,size,color=ink)=>{
+    context.fillStyle=color
+    context.font=`600 ${size}px "PingFang SC", sans-serif`
+    context.fillText(value,left,top)
+  }
+  text(`0${index+1}   /   ${name}`,80,92,26,accent)
+  text('从订单到出货',80,192,70)
+  text('示意流程',1060,91,24)
+  for (const [step,label] of ['接收订单','核对数量','确认出货'].entries()) {
+    const center=238+step*400
+    if(step<2) {
+      line([[center+107,390],[center+289,390]],accent,4)
+      line([[center+272,374],[center+289,390],[center+272,406]],accent,4)
+    }
+    if(index===0) {
+      for(const delta of [0,16]) line([[center-84+delta,318-delta],[center+63+delta,318-delta],
+        [center+63+delta,479-delta],[center-84+delta,479-delta],[center-84+delta,318-delta]],ink)
+    } else if(index===1) {
+      context.beginPath()
+      context.arc(center,390,94,0,Math.PI*2)
+      context.fillStyle=step===1?accent:ink
+      context.fill()
+    } else {
+      context.fillStyle=accent+'19'
+      context.fillRect(center-94,300,188,180)
+      line([[center-94,330],[center-94,300],[center-64,300]],accent)
+      line([[center+94,450],[center+94,480],[center+64,480]],accent)
+    }
+    text(`0${step+1}`,center-44,415,72,index===1?paper:accent)
+    text(label,center-74,568,37)
+  }
+  line([[80,630],[1200,630]],ink+'55',2)
+}
+window.render(0)
+window.READY=true
+</script>
+</html>

@@ -54,8 +54,11 @@ function Sine({accent}) {
   </AbsoluteFill>
 }
 
-function Dune({brand, line}) {
+function Dune({brand, line, cues = [], notesSize = 26}) {
   const frame = useCurrentFrame()
+  const cue = (name, fallback) => cues.find(event => event.type === 'motion' && event.name === name)?.frame ?? fallback
+  const tagline = cue('tagline', 35)
+  const notes = cue('notes', 105)
   const travel = frame / 209
   const reveal = ease(frame, 0, 65)
   const gold = '#ffdfaa'
@@ -83,8 +86,8 @@ function Dune({brand, line}) {
         <text y="182" fontSize="24" letterSpacing="9">N° 08　 /　 PARFUM</text>
         <text x="-9" y="340" fontFamily="Didot, Times New Roman, serif" fontSize="136" letterSpacing="8">{brand}</text>
         <path d={`M0 397h${540*reveal}`} stroke="#411f23" strokeWidth="2"/>
-        <text y="480" fontSize="46" letterSpacing="10" opacity={ease(frame,35,78)}>{line}</text>
-        <text y="784" fontSize="26" fill={gold} letterSpacing="8" opacity={ease(frame,105,144)}>苦橙　·　琥珀　·　雪松</text>
+        <text y="480" fontSize="46" letterSpacing="10" opacity={ease(frame,tagline,tagline+43)}>{line}</text>
+        <text y="784" fontSize={notesSize} fill={gold} letterSpacing="8" opacity={ease(frame,notes,notes+39)}>苦橙　·　琥珀　·　雪松</text>
       </g>
       <g transform={`translate(1150 753) scale(${0.82+0.15*reveal+0.05*travel})`}>
         <ellipse cx="45" rx="285" ry="27" fill="#1f0d12" opacity=".6"/>

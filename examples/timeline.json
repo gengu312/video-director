@@ -1,0 +1,17 @@
+{
+  "fps": 30,
+  "durationFrames": 210,
+  "shots": [
+    {"id": "intro", "start": 0, "end": 90},
+    {"id": "finish", "start": 90, "end": 210, "props": {"notesSize": 36}}
+  ],
+  "events": [
+    {"frame": 0, "type": "beat"},
+    {"frame": 35, "type": "motion", "name": "tagline"},
+    {"frame": 35, "type": "caption", "end": 100, "text": "把落日留在衣领"},
+    {"frame": 35, "type": "sfx"},
+    {"frame": 105, "type": "motion", "name": "notes"},
+    {"frame": 105, "type": "beat"},
+    {"frame": 105, "type": "caption", "end": 200, "text": "苦橙 · 琥珀 · 雪松"}
+  ]
+}

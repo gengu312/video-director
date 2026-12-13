@@ -9,3 +9,4 @@ out/
 *.mp4
 *.mov
 private/
+.render-segments/
