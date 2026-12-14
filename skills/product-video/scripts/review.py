@@ -16,6 +16,9 @@ FIXES = {
     "size": "导出前核对目标宽高及横竖屏方向，切换画幅后重新排版。",
     "fps": "交付前核对实际帧率，避免模板默认值覆盖目标规格。",
     "audio": "要求有声时先核对音轨，再试听旁白与配乐。",
+    "freeze": "避免画面长时间完全静止，超过阈值时增加推镜、状态变化或切镜。",
+    "flicker": "渲染前排查相邻帧剧烈明暗跳变，固定随机种子与过渡插值。",
+    "captions": "单条字幕控制在手机易读字数与语速内，并核对字幕不越出片尾。",
 }
 
 
@@ -73,7 +76,10 @@ def save(connection, project, kind, category, text, shared=False):
 def record_check(args, issues):
     project = project_id(args.project)
     task = digest(json.dumps([project, args.review, str(Path(args.file).resolve()),
-                              args.size, str(args.fps), args.max_seconds, args.audio]))
+                              args.size, str(args.fps), args.max_seconds, args.audio,
+                              getattr(args, "max_freeze", None),
+                              bool(getattr(args, "check_flicker", False)),
+                              bool(getattr(args, "timeline", None) or getattr(args, "srt", None))]))
     with connect() as connection:
         connection.execute("BEGIN IMMEDIATE")
         row = connection.execute("SELECT issues FROM pending WHERE task=?", (task,)).fetchone()

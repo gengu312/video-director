@@ -1,14 +1,14 @@
-"""Validate a frame timeline and export optional marker tracks."""
+"""Validate a frame timeline, compile word-anchored drafts, and export marker tracks."""
 import argparse
 import json
 import math
 import re
+import unicodedata
 import wave
 from pathlib import Path
 
 
-def load_timeline(path):
-    data = json.loads(Path(path).read_text(encoding="utf-8"))
+def validate_timeline(data):
     if not isinstance(data, dict):
         raise ValueError("时间轴必须是对象")
     for key in ("fps", "durationFrames"):
@@ -57,6 +57,236 @@ def load_timeline(path):
     return data
 
 
+def load_timeline(path):
+    return validate_timeline(json.loads(Path(path).read_text(encoding="utf-8")))
+
+
+def _norm_char(ch):
+    ch = unicodedata.normalize("NFKC", ch).casefold()
+    if ch.isspace() or unicodedata.category(ch).startswith(("P", "S")):
+        return ""
+    return ch
+
+
+def _parse_srt_time(raw):
+    match = re.fullmatch(r"(\d+):(\d{2}):(\d{2})[,.](\d{3})", raw.strip())
+    if not match:
+        raise ValueError(f"无法解析 SRT 时间: {raw}")
+    h, m, s, ms = (int(part) for part in match.groups())
+    return h * 3600 + m * 60 + s + ms / 1000.0
+
+
+def load_word_timings(path):
+    """Load word or subtitle timings from JSON or SRT."""
+    path = Path(path).resolve(strict=True)
+    if not path.is_file():
+        raise ValueError("词时间表必须是已有文件")
+    suffix = path.suffix.lower()
+    words = []
+    captions = []
+    duration = None
+
+    if suffix == ".srt":
+        blocks = re.split(r"\r?\n\s*\r?\n", path.read_text(encoding="utf-8-sig").strip())
+        for block in blocks:
+            lines = [line.strip() for line in block.splitlines() if line.strip()]
+            if len(lines) < 2:
+                continue
+            time_idx = 1 if "-->" in lines[1] else (0 if "-->" in lines[0] else -1)
+            if time_idx < 0:
+                continue
+            left, right = lines[time_idx].split("-->", 1)
+            start = _parse_srt_time(left)
+            end = _parse_srt_time(right.split()[0])
+            text = " ".join(lines[time_idx + 1:]).strip()
+            if text and end > start:
+                words.append({"text": text, "start": start, "end": end})
+                captions.append({"text": text, "start": start, "end": end})
+        if words:
+            duration = max(item["end"] for item in words)
+        return words, captions, duration
+
+    if suffix != ".json":
+        raise ValueError("词时间表仅支持 .json 或 .srt")
+
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    raw_words = []
+    if isinstance(payload, list):
+        raw_words = payload
+    elif isinstance(payload, dict):
+        if isinstance(payload.get("duration"), (int, float)):
+            duration = float(payload["duration"])
+        if isinstance(payload.get("words"), list):
+            raw_words = payload["words"]
+        if isinstance(payload.get("segments"), list):
+            for seg in payload["segments"]:
+                if isinstance(seg, dict):
+                    if isinstance(seg.get("words"), list):
+                        raw_words.extend(seg["words"])
+                    elif seg.get("text") and seg.get("start") is not None and seg.get("end") is not None:
+                        captions.append({
+                            "text": str(seg["text"]).strip(),
+                            "start": float(seg["start"]),
+                            "end": float(seg["end"]),
+                        })
+            if not raw_words and captions:
+                raw_words = list(captions)
+    else:
+        raise ValueError("词时间表 JSON 必须是数组或对象")
+
+    for item in raw_words:
+        if not isinstance(item, dict):
+            continue
+        text = str(item.get("text", item.get("word", ""))).strip()
+        if not text:
+            continue
+        if "start_ms" in item and "end_ms" in item:
+            start, end = float(item["start_ms"]) / 1000.0, float(item["end_ms"]) / 1000.0
+        else:
+            start = item.get("start", item.get("start_sec"))
+            end = item.get("end", item.get("end_sec", start))
+            if start is None:
+                continue
+            start, end = float(start), float(end)
+        if not (math.isfinite(start) and math.isfinite(end)) or start < 0 or end < start:
+            raise ValueError(f"无效词时间项: {item}")
+        words.append({"text": text, "start": start, "end": max(end, start)})
+
+    if not words:
+        raise ValueError("词时间表中没有有效条目")
+    if duration is None:
+        duration = max(item["end"] for item in words)
+    return words, captions, duration
+
+
+def _build_char_index(words):
+    chars = []
+    starts = []
+    ends = []
+    for item in words:
+        norm = [_norm_char(c) for c in item["text"]]
+        norm = [c for c in norm if c]
+        if not norm:
+            continue
+        span = max(0.0, item["end"] - item["start"])
+        count = len(norm)
+        for idx, ch in enumerate(norm):
+            chars.append(ch)
+            starts.append(item["start"] + span * (idx / count))
+            ends.append(item["start"] + span * ((idx + 1) / count))
+    return "".join(chars), starts, ends
+
+
+def _find_anchor(stream, starts, ends, phrase, occurrence=1, use_end=False):
+    needle = "".join(_norm_char(c) for c in phrase)
+    if not needle:
+        raise ValueError(f"无效词锚点: {phrase!r}")
+    if type(occurrence) is not int or occurrence < 1:
+        raise ValueError(f"occurrence 必须为正整数: {occurrence}")
+    pos = -1
+    search_from = 0
+    for _ in range(occurrence):
+        pos = stream.find(needle, search_from)
+        if pos < 0:
+            raise ValueError(f"词时间表中未找到第 {occurrence} 次出现的 {phrase!r}")
+        search_from = pos + 1
+    return ends[pos + len(needle) - 1] if use_end else starts[pos]
+
+
+def compile_anchored_timeline(draft, words, captions=None, audio_duration=None, auto_captions=False):
+    """Compile a draft with atWord anchors into a validated frame-exact timeline."""
+    if not isinstance(draft, dict):
+        raise ValueError("分镜草稿必须是对象")
+    fps = draft.get("fps")
+    if type(fps) is not int or fps < 1:
+        raise ValueError("fps 应为正整数")
+    raw_shots = draft.get("shots")
+    if not isinstance(raw_shots, list) or not raw_shots:
+        raise ValueError("至少需要一个镜头")
+
+    stream, starts, ends = _build_char_index(words)
+    pad_tail = float(draft.get("padTailSec", 0.0))
+    if not math.isfinite(pad_tail) or pad_tail < 0:
+        raise ValueError("padTailSec 不能为负数")
+
+    shot_starts = []
+    for idx, shot in enumerate(raw_shots):
+        if not isinstance(shot, dict) or not isinstance(shot.get("id"), str):
+            raise ValueError("镜头缺少 id")
+        if "atWord" in shot:
+            sec = _find_anchor(
+                stream, starts, ends, shot["atWord"],
+                shot.get("occurrence", 1), bool(shot.get("atEnd", False))
+            ) + float(shot.get("offsetSec", 0.0))
+            frame = max(0, int(round(sec * fps)))
+        elif "start" in shot:
+            if type(shot["start"]) is not int or shot["start"] < 0:
+                raise ValueError(f"镜头 {shot['id']} 的 start 应为非负整数")
+            frame = shot["start"]
+        elif idx == 0:
+            frame = 0
+        else:
+            raise ValueError(f"镜头 {shot['id']} 需要提供 atWord 或 start")
+        if idx == 0 and frame != 0:
+            raise ValueError("首镜头必须从第 0 帧开始")
+        shot_starts.append(frame)
+
+    if type(draft.get("durationFrames")) is int and draft["durationFrames"] >= 1:
+        duration_frames = draft["durationFrames"]
+    else:
+        base_sec = audio_duration if audio_duration is not None else (ends[-1] if ends else 0.0)
+        duration_frames = max(1, int(math.ceil((base_sec + pad_tail) * fps)))
+    if shot_starts[-1] >= duration_frames:
+        raise ValueError("最后一个镜头起点超出总时长，请调大 durationFrames 或 padTailSec")
+
+    shots = []
+    for idx, shot in enumerate(raw_shots):
+        start = shot_starts[idx]
+        end = shot_starts[idx + 1] if idx + 1 < len(raw_shots) else duration_frames
+        if end <= start:
+            raise ValueError(f"镜头 {shot['id']} 起点({start})与下一镜头({end})冲突或顺序倒置")
+        compiled_shot = {"id": shot["id"], "start": start, "end": end}
+        if shot.get("props"):
+            compiled_shot["props"] = shot["props"]
+        shots.append(compiled_shot)
+
+    events = []
+    for event in draft.get("events", []):
+        if not isinstance(event, dict):
+            raise ValueError("事件必须是对象")
+        item = {k: v for k, v in event.items()
+                if k not in ("atWord", "endWord", "occurrence", "endOccurrence", "offsetSec", "atEnd")}
+        if "atWord" in event:
+            sec = _find_anchor(
+                stream, starts, ends, event["atWord"],
+                event.get("occurrence", 1), bool(event.get("atEnd", False))
+            ) + float(event.get("offsetSec", 0.0))
+            item["frame"] = max(0, min(duration_frames - 1, int(round(sec * fps))))
+        if item.get("type") == "caption" and "endWord" in event:
+            end_sec = _find_anchor(
+                stream, starts, ends, event["endWord"],
+                event.get("endOccurrence", event.get("occurrence", 1)), True
+            ) + float(event.get("offsetSec", 0.0))
+            item["end"] = max(item["frame"] + 1, min(duration_frames, int(round(end_sec * fps))))
+        events.append(item)
+
+    if auto_captions and captions:
+        has_captions = any(ev.get("type") == "caption" for ev in events)
+        if not has_captions:
+            cursor = 0
+            for cap in captions:
+                f0 = max(cursor, int(round(cap["start"] * fps)))
+                f1 = min(duration_frames, max(f0 + 1, int(round(cap["end"] * fps))))
+                if f0 >= duration_frames:
+                    break
+                events.append({"frame": f0, "type": "caption", "end": f1, "text": cap["text"]})
+                cursor = f1
+
+    events.sort(key=lambda ev: (ev["frame"], 0 if ev.get("type") != "caption" else 1))
+    result = {"fps": fps, "durationFrames": duration_frames, "shots": shots, "events": events}
+    return validate_timeline(result)
+
+
 def timestamp(frame, fps):
     seconds, milliseconds = divmod(round(frame * 1000 / fps), 1000)
     hours, remainder = divmod(seconds, 3600)
@@ -90,12 +320,33 @@ def click_track(data, path):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="检查分镜并按帧导出字幕和试听节拍")
+    parser = argparse.ArgumentParser(description="检查分镜、按词锚点编译时间轴，并导出字幕和试听节拍")
     parser.add_argument("timeline", type=Path)
+    parser.add_argument("--words", type=Path, help="词级时间戳 JSON 或 SRT，用于将 atWord 草稿编译为精确帧时间轴")
+    parser.add_argument("--out", type=Path, help="输出编译后的 timeline.json 路径（配合 --words）")
+    parser.add_argument("--auto-captions", action="store_true", help="从 --words 的 SRT/segments 自动填充字幕事件")
+    parser.add_argument("--overwrite", action="store_true", help="允许覆盖 --out 已有文件")
     parser.add_argument("--srt", type=Path)
     parser.add_argument("--clicks", type=Path)
     args = parser.parse_args()
-    data = load_timeline(args.timeline)
+
+    if args.out and not args.words:
+        parser.error("--out 需要同时提供 --words")
+    if args.words:
+        draft = json.loads(args.timeline.read_text(encoding="utf-8"))
+        words, caps, duration = load_word_timings(args.words)
+        data = compile_anchored_timeline(draft, words, caps, duration, args.auto_captions)
+        if args.out:
+            out = args.out.parent.resolve() / args.out.name
+            if out.suffix.lower() != ".json" or out.is_symlink():
+                parser.error("请指定安全的 .json 输出路径")
+            if out.exists() and (not out.is_file() or not args.overwrite):
+                parser.error("输出文件已存在，请更换路径或加 --overwrite")
+            out.parent.mkdir(parents=True, exist_ok=True)
+            out.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    else:
+        data = load_timeline(args.timeline)
+
     for output, extension in ((args.srt, ".srt"), (args.clicks, ".wav")):
         if output and (output.exists() or output.is_symlink() or output.suffix.lower() != extension):
             parser.error(f"请指定未使用的 {extension} 输出路径")
@@ -111,4 +362,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except (ValueError, OSError, json.JSONDecodeError) as error:
+        raise SystemExit(str(error)) from error

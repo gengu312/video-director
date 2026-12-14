@@ -34,6 +34,7 @@ render_dune --mode final --output examples/out/final.mp4
 
 `motion` 提供动画起点，`voice` 标记实际旁白起点，`beat` 和 `sfx` 标记节拍及音效，`caption` 需要 `end`、`text`。事件按全片帧号排序，同一帧可有多条。示例中 `tagline`、`notes` 控制文字显现。移动关键字时同时调整对应画面、字幕和声音标记；改配音后按实际字级时间重算，脚本不会自动识别旁白。`--clicks` 只生成对拍提示音，正式版请替换为实际混音。SRT 是外挂字幕。使用新的输出路径，避免覆盖旧的字幕和声音。
 
+- 若有配音字级时间戳（JSON 或 SRT），可在分镜草稿里给镜头和事件写 `atWord`（可选 `occurrence`、`offsetSec`），用 `python3 scripts/timeline.py draft.json --words words.json --auto-captions --out timeline.json` 编译为精确帧时间轴，改词重配音后无需重算帧号。
 - `--entry` 相对项目根目录解析，解析符号链接后必须仍在项目内。其余相对路径从命令运行目录解析。使用单独的 `.mp4` 输出路径。重新生成同名文件加 `--overwrite`，通过检查后才替换原文件。拒绝输出到符号链接或缓存内。
 - 默认 `preview` 为半尺寸、H.264 CRF 28，`final` 为原尺寸、CRF 18。确保缩放后的宽高为偶数。项目注册的帧率和时长应与时间轴一致，所有镜头保持相同画幅与编码参数。
 - 镜头按顺序连续覆盖全片，`end` 排他。第一段渲染全片第 0–89 帧，第二段从 90 开始。`useCurrentFrame()` 沿用全片时间。每段传入该镜头的 `props`，保留键 `cues` 由脚本填入该段事件数组，`frame` 仍是全片帧号。第 90 帧节拍只给第二段，跨段 `caption` 字幕会传给所有与它重叠的镜头。Dune 可用 `brand`、`line` 测试文案变化，响应事件需要组件自行读取 `cues`。
