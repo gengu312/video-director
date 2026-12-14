@@ -76,7 +76,7 @@ python3 skills/product-video/scripts/timeline.py private/dune/timeline.json
 
 **试一次局部改版**。按[分段渲染指南](skills/product-video/references/render.md)运行 Dune，修改[时间轴](examples/timeline.json)第二段的 `notesSize`，保持模式不变，换一个输出文件名再跑。第一段应显示 `reuse`。修改公共代码会使全部镜头重渲。字幕、动作与提示音共用帧号，正式旁白按实际录音对齐。分段模式会静音组件内的声音，需单独传入整片混音。
 
-交付前用[成片复核指南](skills/product-video/references/jury.md)生成抽帧图、复核独立评审意见。连续运动和声画同步需另验。脚本仅汇总有证据的分项，阻断问题单独处理。
+交付前用[成片复核指南](skills/product-video/references/jury.md)生成抽帧图、离线画框审片台（`scripts/review_board.py`）和独立评审意见。审片台为单文件离线 HTML，可直接拖框标注问题帧并导出返工单回喂局部重渲。发片后可用 `scripts/retention.py` 将真实留存曲线对齐 `timeline.json`，定位流失最快的镜头与字幕。连续运动和声画同步需另验。脚本仅汇总有证据的分项，阻断问题单独处理。
 
 ## 每次如何积累经验
 

@@ -71,6 +71,28 @@ def verify(path, frames, fps, audio=False):
     return stream["width"], stream["height"], stream["pix_fmt"], stream["time_base"]
 
 
+def select_shots(shots, fps, shot_ids=None, max_seconds=None):
+    if shot_ids and max_seconds is not None:
+        raise ValueError("Use either --shots or --max-seconds, not both")
+    if shot_ids:
+        wanted = [item.strip() for item in shot_ids.split(",") if item.strip()]
+        if not wanted:
+            raise ValueError("--shots requires at least one shot id")
+        by_id = {shot["id"]: shot for shot in shots}
+        missing = [name for name in wanted if name not in by_id]
+        if missing:
+            raise ValueError(f"Unknown shot id(s): {', '.join(missing)}")
+        selected = [shot for shot in shots if shot["id"] in set(wanted)]
+        return selected
+    if max_seconds is not None:
+        limit = max(1, int(round(max_seconds * fps)))
+        selected = [shot for shot in shots if shot["start"] < limit]
+        if not selected:
+            raise ValueError("No shots within --max-seconds")
+        return selected
+    return list(shots)
+
+
 def render(args):
     project = args.project.resolve(strict=True)
     entry = (project / args.entry).resolve(strict=True)
@@ -100,6 +122,14 @@ def render(args):
 
     data = load_timeline(timeline)
     fps, total = data["fps"], data["durationFrames"]
+    selected = select_shots(data["shots"], fps, args.shots, args.max_seconds)
+    selected_frames = sum(shot["end"] - shot["start"] for shot in selected)
+    contiguous = all(
+        selected[i]["start"] == selected[i - 1]["end"] for i in range(1, len(selected))
+    )
+    if audio and not contiguous:
+        raise ValueError("Non-contiguous --shots cannot be muxed with a single soundtrack; omit --audio")
+    audio_start = selected[0]["start"] / fps
     scale, crf = ("0.5", "28") if args.mode == "preview" else ("1", "18")
     source = fingerprint(project, entry, timeline, audio, output, cache)
     base = [1, source, str(entry), args.composition, fps, total, scale, crf]
@@ -110,7 +140,7 @@ def render(args):
         props_file = work / "props.json"
         manifest = []
         expected = None
-        for shot in data["shots"]:
+        for shot in selected:
             start, end = shot["start"], shot["end"]
             cues = [event for event in data.get("events", [])
                     if start <= event["frame"] < end
@@ -153,14 +183,16 @@ def render(args):
             command = ["ffmpeg", "-nostdin", "-v", "error", "-xerror", "-f", "concat",
                        "-safe", "1", "-i", str(listing)]
             if audio:
+                if audio_start > 0:
+                    command += ["-ss", f"{audio_start:.9f}"]
                 command += ["-protocol_whitelist", "file", "-i", str(audio)]
             command += ["-map", "0:v:0", "-c:v", "copy"]
             if audio:
                 command += ["-map", "1:a:0", "-af", "apad", "-c:a", "aac",
-                            "-t", f"{total / fps:.9f}"]
+                            "-t", f"{selected_frames / fps:.9f}"]
             command += ["-movflags", "+faststart", str(result)]
             subprocess.run(command, check=True, timeout=args.timeout)
-            verify(result, total, fps, bool(audio))
+            verify(result, selected_frames, fps, bool(audio))
             if args.overwrite:
                 result.replace(output)
             else:
@@ -177,12 +209,16 @@ def main():
     parser.add_argument("--output", type=Path, required=True, help="Destination MP4")
     parser.add_argument("--mode", choices=["preview", "final"], default="preview")
     parser.add_argument("--audio", type=Path, help="Local soundtrack starting at frame zero")
+    parser.add_argument("--shots", help="Comma-separated shot IDs to render (subset)")
+    parser.add_argument("--max-seconds", type=float, help="Trial-render leading shots up to N seconds")
     parser.add_argument("--refresh", action="store_true", help="Rebuild all segments")
     parser.add_argument("--timeout", type=int, default=1800, help="Seconds per render or mux operation")
     parser.add_argument("--overwrite", action="store_true", help="Replace existing output")
     args = parser.parse_args()
     if args.timeout <= 0:
         parser.error("--timeout must be positive")
+    if args.max_seconds is not None and args.max_seconds <= 0:
+        parser.error("--max-seconds must be positive")
     try:
         render(args)
     except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:

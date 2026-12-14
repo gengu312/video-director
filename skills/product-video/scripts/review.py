@@ -105,7 +105,7 @@ def main():
     parser.add_argument("action", choices=("recall", "learn", "forget"))
     parser.add_argument("kind", choices=KINDS)
     parser.add_argument("--project", required=True)
-    parser.add_argument("--category", choices=("recipe", "tip", "preference"), default="tip")
+    parser.add_argument("--category", choices=("recipe", "tip", "preference", "retention", "antipattern"), default="tip")
     parser.add_argument("--generalized", action="store_true", help="已抽象为不含项目事实的通用经验")
     parser.add_argument("--id", type=int, help="删除指定编号的记录，通用条目需同时指定 --generalized")
     args = parser.parse_args()

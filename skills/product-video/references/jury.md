@@ -23,3 +23,27 @@ python3 scripts/jury.py --score review.json
 ```
 
 视觉 20、信息叙事 20、运动 15、声画同步 15、可读性 15、品牌 10、细节 5。`evidence` 写可核查的时点和理由。隐私泄露、关键业务错误、未授权素材、无法播放或严重遮挡直接放入 `blockers`，任何总分都不能抵消。评审记录留在交付项目私有目录，不把客户内容写入通用复盘。
+
+## 人工画框审片台（本地离线）
+
+需要人工逐帧审片或精准指出画面局部问题时，生成单文件离线 HTML 审片台（零外部依赖、不常驻服务、留在项目私有目录）：
+
+```bash
+python3 scripts/review_board.py film.mp4 --timeline timeline.json -o private/review_board.html
+```
+
+直接在浏览器打开 `private/review_board.html`（若遇浏览器本地文件限制，可在页面点「选择本地视频」，或加 `--serve` 启动仅暴露当前审片页与视频的 `127.0.0.1` 临时只读预览）：
+
+- 用空格播放/暂停、`←/→` 单帧步进、`Shift+←/→` 10 帧步进，点击下方镜头条快速跳转。
+- 在别扭的一帧上直接拖框画红框并写批注，点「复制 AI 返工指令」或「下载 `rework.json`」。
+- 将返工单交回助手，优先只修改 `affectedShots` 对应镜头代码，再用 `render_segments.py` 局部重渲。
+
+## 发片后留存时间线复盘
+
+成片发布并获得平台真实完播/留存曲线后，将时间点与留存百分比整理为 `.csv`（含 `second,retention` 列）或 `.json`，对齐当时工程的 `timeline.json`：
+
+```bash
+python3 scripts/retention.py private/retention.csv --timeline timeline.json --markdown private/retention_review.md
+```
+
+脚本按镜头计算起止留存、每秒流失速率并列出断崖跳出区间对应的 `shotId` 和字幕。确认真实原因后，将不含平台原文和客户信息的通用规律通过 `review.py learn ... --category retention` 写入私有经验库。

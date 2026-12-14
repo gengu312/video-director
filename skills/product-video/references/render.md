@@ -25,9 +25,12 @@ render_dune() {
     --project examples --entry Films.jsx --composition Dune \
     --timeline examples/timeline.json "$@"
 }
+render_dune --mode preview --max-seconds 3 --output examples/out/trial.mp4
 render_dune --mode preview --audio examples/out/markers.wav --output examples/out/preview.mp4
 render_dune --mode final --output examples/out/final.mp4
 ```
+
+超过 45 秒的长片建议先用 `--max-seconds 30` 试渲前段（或用 `--shots intro,finish` 只导出指定镜头），确认节奏与字号后再跑全片。试渲过的镜头与全片共用同一份缓存键，直接 `reuse` 不重复渲染。非连续的 `--shots` 子集不支持直接混入整片 `--audio`。
 
 `motion` 提供动画起点，`voice` 标记实际旁白起点，`beat` 和 `sfx` 标记节拍及音效，`caption` 需要 `end`、`text`。事件按全片帧号排序，同一帧可有多条。示例中 `tagline`、`notes` 控制文字显现。移动关键字时同时调整对应画面、字幕和声音标记；改配音后按实际字级时间重算，脚本不会自动识别旁白。`--clicks` 只生成对拍提示音，正式版请替换为实际混音。SRT 是外挂字幕。使用新的输出路径，避免覆盖旧的字幕和声音。
 
