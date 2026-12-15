@@ -111,6 +111,70 @@ def check_captions(video_seconds, timeline_path=None, srt_path=None,
     return problems
 
 
+def detect_blank_frames(video_path, max_blank):
+    if not shutil.which("ffmpeg"):
+        raise ValueError("黑屏检查需要 ffmpeg")
+    proc = subprocess.run([
+        "ffmpeg", "-nostdin", "-v", "info", "-i", str(video_path),
+        "-vf", f"blackdetect=d={max_blank:.3f}:pix_th=0.08",
+        "-map", "0:v:0", "-f", "null", "-"
+    ], capture_output=True, text=True, timeout=180, check=True)
+    spans = []
+    for line in proc.stderr.splitlines():
+        m = re.search(
+            r"black_start:([0-9.]+)\s+black_end:([0-9.]+)\s+black_duration:([0-9.]+)",
+            line,
+        )
+        if m:
+            spans.append((round(float(m.group(1)), 2), round(float(m.group(2)), 2), round(float(m.group(3)), 2)))
+    return spans
+
+
+def check_audio_health(video_path, video_seconds, streams, min_mean_db=-50.0,
+                       min_peak_db=-30.0, max_drift=0.6):
+    if not shutil.which("ffmpeg"):
+        raise ValueError("音轨响度检查需要 ffmpeg")
+    audio_stream = next((s for s in streams if s.get("codec_type") == "audio"), None)
+    if not audio_stream:
+        return ["缺少音轨"]
+    issues = []
+    video_stream = next(
+        (s for s in streams if s.get("codec_type") == "video"
+         and not s.get("disposition", {}).get("attached_pic")),
+        None,
+    )
+    ref_seconds = video_seconds
+    if video_stream and video_stream.get("duration") is not None:
+        try:
+            ref_seconds = float(video_stream["duration"])
+        except ValueError:
+            pass
+    raw_dur = audio_stream.get("duration")
+    if raw_dur is not None:
+        try:
+            audio_seconds = float(raw_dur)
+            drift = abs(audio_seconds - ref_seconds)
+            if drift > max_drift:
+                issues.append(f"音画时长偏差(音轨{audio_seconds:.2f}s vs 视轨{ref_seconds:.2f}s)")
+        except ValueError:
+            pass
+    proc = subprocess.run([
+        "ffmpeg", "-nostdin", "-v", "info", "-i", str(video_path),
+        "-map", "0:a:0", "-af", "volumedetect", "-f", "null", "-"
+    ], capture_output=True, text=True, timeout=180, check=True)
+    mean_m = re.search(r"mean_volume:\s*(-?[0-9.]+)\s*dB", proc.stderr)
+    max_m = re.search(r"max_volume:\s*(-?[0-9.]+)\s*dB", proc.stderr)
+    if mean_m:
+        mean_db = float(mean_m.group(1))
+        if mean_db < min_mean_db:
+            issues.append(f"平均响度过低({mean_db:.1f}dB<{min_mean_db:g}dB，疑似空音轨)")
+    if max_m:
+        peak_db = float(max_m.group(1))
+        if peak_db < min_peak_db:
+            issues.append(f"峰值响度过低({peak_db:.1f}dB<{min_peak_db:g}dB)")
+    return issues
+
+
 def main():
     parser = argparse.ArgumentParser(description="检查视频交付规格与常见画面/字幕质量门禁")
     parser.add_argument("file")
@@ -118,7 +182,11 @@ def main():
     parser.add_argument("--fps", type=Fraction)
     parser.add_argument("--max-seconds", type=float)
     parser.add_argument("--audio", action="store_true")
+    parser.add_argument("--check-audio-level", action="store_true", help="检查音轨实际响度（防空音轨）与音画时长偏差")
+    parser.add_argument("--min-audio-db", type=float, default=-50.0, help="音轨最低可听平均响度 dB（默认 -50）")
+    parser.add_argument("--max-audio-drift", type=float, default=0.6, help="允许的最大音画时长偏差秒数（默认 0.6）")
     parser.add_argument("--max-freeze", type=float, help="允许的最长连续静止秒数，超时报死帧")
+    parser.add_argument("--max-blank", type=float, help="允许的最长连续纯黑/空白秒数，超时报黑屏")
     parser.add_argument("--check-flicker", action="store_true", help="检查相邻帧剧烈明暗反转闪烁")
     parser.add_argument("--timeline", type=Path, help="检查 timeline.json 字幕密度与越界")
     parser.add_argument("--srt", type=Path, help="检查外挂 SRT 字幕密度与越界")
@@ -133,6 +201,10 @@ def main():
         parser.error("限时必须是正数")
     if args.max_freeze is not None and (not math.isfinite(args.max_freeze) or args.max_freeze <= 0):
         parser.error("--max-freeze 必须是正数")
+    if args.max_blank is not None and (not math.isfinite(args.max_blank) or args.max_blank <= 0):
+        parser.error("--max-blank 必须是正数")
+    if not math.isfinite(args.max_audio_drift) or args.max_audio_drift < 0:
+        parser.error("--max-audio-drift 不能为负数")
     if args.max_caption_chars < 1 or not math.isfinite(args.max_chars_per_sec) or args.max_chars_per_sec <= 0:
         parser.error("字幕阈值必须为正数")
 
@@ -161,11 +233,24 @@ def main():
         errors["duration"] = f"超时 {seconds - args.max_seconds:.3f} 秒"
     if args.audio and not audio:
         errors["audio"] = "缺少音轨"
+    if args.check_audio_level:
+        audio_issues = check_audio_health(
+            args.file, seconds, streams,
+            min_mean_db=args.min_audio_db,
+            max_drift=args.max_audio_drift,
+        )
+        if audio_issues:
+            errors["audio_level"] = "音轨异常: " + "；".join(audio_issues)
     if args.max_freeze is not None:
         freezes = detect_freezes(args.file, args.max_freeze, seconds)
         if freezes:
             detail = "、".join(f"{a}s–{b}s({d}s)" for a, b, d in freezes[:5])
             errors["freeze"] = f"静止死帧过长: {detail}"
+    if args.max_blank is not None:
+        blanks = detect_blank_frames(args.file, args.max_blank)
+        if blanks:
+            detail = "、".join(f"{a}s–{b}s({d}s)" for a, b, d in blanks[:5])
+            errors["blank"] = f"纯黑/空白画面过长: {detail}"
     if args.check_flicker:
         flickers = detect_flicker(args.file)
         if flickers:

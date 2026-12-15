@@ -59,6 +59,8 @@ python3 "$SKILL/scripts/review.py" recall "$KIND" --project "$PROJECT"
 
 字段跟随可选用技能内的 `assets/FieldTrace.jsx`。这是独立注册入口的静音示例，`Wide` 和 `Tall` 共用数据。接入已有工程时复用组件，保留原入口。换成真实界面时采集截图尺寸与元素边界，用同一坐标变换驱动裁切、光标和标注。长字段需要重排。
 
+**节奏与跨镜承接**：动笔排分镜前先定全片节奏骨架——产品发布常用「主张 → 画面证据」或「快节拍展示」，功能流演示适合「连续变形/同锚点过渡」，高端品牌或关键数据适合「慢速特写留白」。相邻镜头优先用共享视觉锚点（延续移动的光标、从主卡缩进详情、色块滑动成下镜底板）承接，避免整片依赖同质淡入淡出。
+
 ## 按帧制作与验收
 
 1. 社媒与对外宣传片先单独打磨前 3 秒钩子、标题封面与精简口播稿，再进入画面制作。风格未定时用同一内容、时点和画幅生成两至三张差异明显的关键画面（可配合正反样片明确避雷边界）。超过 45 秒的长片默认先用 `--max-seconds 30`（或前 2–3 个镜头）试渲前段确认节奏和字号，通过后再铺开全片并复用缓存。代码动效用当前帧和帧率计算进度，固定随机种子。按目标比例安排构图。
@@ -66,7 +68,7 @@ python3 "$SKILL/scripts/review.py" recall "$KIND" --project "$PROJECT"
 3. 用下列命令核对交付规格，参数跟随目标，静音片去掉 `--audio`，无时限去掉 `--max-seconds`。修复后用相同路径和要求复测。另抽查开头、运动中间、最密字幕和结尾，确认没有遮挡、隐私泄露、音画错位或被截断的结语。
 
 ```bash
-python3 "$SKILL/scripts/check_video.py" "$VIDEO" --review "$KIND" --project "$PROJECT" --size 1920x1080 --fps 30 --max-seconds 60 --audio --max-freeze 3.5 --check-flicker --timeline timeline.json
+python3 "$SKILL/scripts/check_video.py" "$VIDEO" --review "$KIND" --project "$PROJECT" --size 1920x1080 --fps 30 --max-seconds 60 --audio --check-audio-level --max-freeze 3.5 --max-blank 0.35 --check-flicker --timeline timeline.json
 ```
 
 有旁白且频繁改词时，可用 `timeline.py draft.json --words words.json --out timeline.json` 按口播词锚点自动编译精确帧号，改词重配音后无需手算帧区间。做软件产品演示时优先真实浏览器/操作录屏，避免在静态截图上画假高亮框。
