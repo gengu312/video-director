@@ -17,6 +17,9 @@ FIXES = {
     "fps": "交付前核对实际帧率，避免模板默认值覆盖目标规格。",
     "audio": "要求有声时先核对音轨，再试听旁白与配乐。",
     "freeze": "避免画面长时间完全静止，超过阈值时增加推镜、状态变化或切镜。",
+    "blank": "排查转场或素材缺失导致的意外纯黑/空白帧，渲染前复核起止画面。",
+    "audio_level": "导出前核对音轨实际响度与音画时长一致，防止空音轨、爆音或音画漂移。",
+    "faststart": "面向网页或平台交付的 MP4 导出时加 -movflags +faststart，确保 moov 在前秒开播放。",
     "flicker": "渲染前排查相邻帧剧烈明暗跳变，固定随机种子与过渡插值。",
     "captions": "单条字幕控制在手机易读字数与语速内，并核对字幕不越出片尾。",
 }
@@ -78,6 +81,9 @@ def record_check(args, issues):
     task = digest(json.dumps([project, args.review, str(Path(args.file).resolve()),
                               args.size, str(args.fps), args.max_seconds, args.audio,
                               getattr(args, "max_freeze", None),
+                              getattr(args, "max_blank", None),
+                              bool(getattr(args, "check_audio_level", False)),
+                              bool(getattr(args, "check_faststart", False)),
                               bool(getattr(args, "check_flicker", False)),
                               bool(getattr(args, "timeline", None) or getattr(args, "srt", None))]))
     with connect() as connection:
@@ -88,10 +94,15 @@ def record_check(args, issues):
             connection.execute("INSERT OR REPLACE INTO pending VALUES (?,?)",
                                (task, json.dumps(sorted(previous.union(issues)))))
         elif previous:
+            recorded = []
             for issue in sorted(previous):
-                save(connection, project, args.review, "check", FIXES[issue], True)
+                tip = FIXES.get(issue)
+                if tip:
+                    save(connection, project, args.review, "check", tip, True)
+                    recorded.append(issue)
             connection.execute("DELETE FROM pending WHERE task=?", (task,))
-            print("已复盘修复项并去重", ", ".join(sorted(previous)))
+            if recorded:
+                print("已复盘修复项并去重", ", ".join(recorded))
 
 
 def recall(connection, project, kind):

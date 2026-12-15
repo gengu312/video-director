@@ -68,7 +68,7 @@ python3 "$SKILL/scripts/review.py" recall "$KIND" --project "$PROJECT"
 3. 用下列命令核对交付规格，参数跟随目标，静音片去掉 `--audio`，无时限去掉 `--max-seconds`。修复后用相同路径和要求复测。另抽查开头、运动中间、最密字幕和结尾，确认没有遮挡、隐私泄露、音画错位或被截断的结语。
 
 ```bash
-python3 "$SKILL/scripts/check_video.py" "$VIDEO" --review "$KIND" --project "$PROJECT" --size 1920x1080 --fps 30 --max-seconds 60 --audio --check-audio-level --max-freeze 3.5 --max-blank 0.35 --check-flicker --timeline timeline.json
+python3 "$SKILL/scripts/check_video.py" "$VIDEO" --review "$KIND" --project "$PROJECT" --size 1920x1080 --fps 30 --max-seconds 60 --audio --check-audio-level --check-faststart --max-freeze 3.5 --max-blank 0.35 --check-flicker --timeline timeline.json
 ```
 
 有旁白且频繁改词时，可用 `timeline.py draft.json --words words.json --out timeline.json` 按口播词锚点自动编译精确帧号，改词重配音后无需手算帧区间。做软件产品演示时优先真实浏览器/操作录屏，避免在静态截图上画假高亮框。

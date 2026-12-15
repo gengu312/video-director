@@ -130,8 +130,52 @@ def detect_blank_frames(video_path, max_blank):
     return spans
 
 
+def check_mp4_faststart(video_path):
+    """Pure-Python MP4 box scan checking whether moov precedes mdat for fast streaming startup.
+
+    Inspired by zinan92/park-studio (MIT). Walks top-level ISO-BMFF boxes rather than raw substring
+    search to avoid false positives inside metadata payloads.
+    """
+    path = Path(video_path)
+    if path.suffix.lower() not in {".mp4", ".m4v", ".mov"}:
+        return []
+    pos = 0
+    size = path.stat().st_size
+    moov_pos = None
+    mdat_pos = None
+    with path.open("rb") as fh:
+        while pos + 8 <= size:
+            fh.seek(pos)
+            header = fh.read(8)
+            if len(header) < 8:
+                break
+            box_size = int.from_bytes(header[:4], "big")
+            box_type = header[4:8]
+            if box_size == 1:
+                ext = fh.read(8)
+                if len(ext) < 8:
+                    break
+                box_size = int.from_bytes(ext, "big")
+            elif box_size == 0:
+                box_size = size - pos
+            if box_size < 8:
+                break
+            if box_type == b"moov" and moov_pos is None:
+                moov_pos = pos
+            elif box_type == b"mdat" and mdat_pos is None:
+                mdat_pos = pos
+            if moov_pos is not None and mdat_pos is not None:
+                break
+            pos += box_size
+    if moov_pos is None:
+        return ["未找到 moov 头（文件可能损坏或非标准 MP4）"]
+    if mdat_pos is not None and moov_pos > mdat_pos:
+        return ["未开启 faststart（moov 在 mdat 之后，建议 ffmpeg -c copy -movflags +faststart）"]
+    return []
+
+
 def check_audio_health(video_path, video_seconds, streams, min_mean_db=-50.0,
-                       min_peak_db=-30.0, max_drift=0.6):
+                       min_peak_db=-30.0, max_peak_db=None, max_drift=0.6):
     if not shutil.which("ffmpeg"):
         raise ValueError("音轨响度检查需要 ffmpeg")
     audio_stream = next((s for s in streams if s.get("codec_type") == "audio"), None)
@@ -172,6 +216,8 @@ def check_audio_health(video_path, video_seconds, streams, min_mean_db=-50.0,
         peak_db = float(max_m.group(1))
         if peak_db < min_peak_db:
             issues.append(f"峰值响度过低({peak_db:.1f}dB<{min_peak_db:g}dB)")
+        if max_peak_db is not None and peak_db > max_peak_db:
+            issues.append(f"峰值响度疑似削波({peak_db:.1f}dB>{max_peak_db:g}dB)")
     return issues
 
 
@@ -184,7 +230,9 @@ def main():
     parser.add_argument("--audio", action="store_true")
     parser.add_argument("--check-audio-level", action="store_true", help="检查音轨实际响度（防空音轨）与音画时长偏差")
     parser.add_argument("--min-audio-db", type=float, default=-50.0, help="音轨最低可听平均响度 dB（默认 -50）")
+    parser.add_argument("--max-peak-db", type=float, help="音轨最高允许峰值响度 dB（如 -0.5，防削波爆音）")
     parser.add_argument("--max-audio-drift", type=float, default=0.6, help="允许的最大音画时长偏差秒数（默认 0.6）")
+    parser.add_argument("--check-faststart", action="store_true", help="检查 MP4/MOV 是否已将 moov 置于 mdat 之前（网页/平台秒开）")
     parser.add_argument("--max-freeze", type=float, help="允许的最长连续静止秒数，超时报死帧")
     parser.add_argument("--max-blank", type=float, help="允许的最长连续纯黑/空白秒数，超时报黑屏")
     parser.add_argument("--check-flicker", action="store_true", help="检查相邻帧剧烈明暗反转闪烁")
@@ -237,10 +285,15 @@ def main():
         audio_issues = check_audio_health(
             args.file, seconds, streams,
             min_mean_db=args.min_audio_db,
+            max_peak_db=args.max_peak_db,
             max_drift=args.max_audio_drift,
         )
         if audio_issues:
             errors["audio_level"] = "音轨异常: " + "；".join(audio_issues)
+    if args.check_faststart:
+        fs_issues = check_mp4_faststart(args.file)
+        if fs_issues:
+            errors["faststart"] = "；".join(fs_issues)
     if args.max_freeze is not None:
         freezes = detect_freezes(args.file, args.max_freeze, seconds)
         if freezes:
