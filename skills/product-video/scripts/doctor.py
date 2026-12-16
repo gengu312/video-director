@@ -1,8 +1,40 @@
 import argparse
 import json
+import plistlib
 import shutil
 from pathlib import Path
 from catalog import search, source_root
+
+
+def _parse_version(version: str | None) -> tuple[int, ...]:
+    if not version:
+        return ()
+    parts = []
+    for item in version.strip().split("."):
+        digits = "".join(ch for ch in item if ch.isdigit())
+        if not digits:
+            break
+        parts.append(int(digits))
+    return tuple(parts)
+
+
+def _jianying_status() -> tuple[bool, str | None, bool]:
+    for folder in (Path("/Applications"), Path.home() / "Applications"):
+        app = folder / "VideoFusion-macOS.app"
+        if not app.is_dir():
+            continue
+        version = None
+        plist = app / "Contents/Info.plist"
+        if plist.is_file():
+            try:
+                with plist.open("rb") as fh:
+                    info = plistlib.load(fh)
+                raw = info.get("CFBundleShortVersionString")
+                version = str(raw).strip() if raw else None
+            except Exception:
+                version = None
+        return True, version, _parse_version(version) >= (11, 9, 1)
+    return False, None, False
 
 
 def main():
@@ -19,7 +51,7 @@ def main():
              Path.home() / ".codex/skills"]
     folders = [folder for root in roots for folder in (root, root / "magpie-skills/.skills")]
     optional = ("lemo-opuscar", "video-shotcraft", "remotion-best-practices",
-                "hybrid-keynote-video", "zh-keynote-voiceover")
+                "hybrid-keynote-video", "zh-keynote-voiceover", "jianying-create")
     skills = {name: any((folder / name / "SKILL.md").is_file() for folder in folders)
               for name in optional}
     tools = {name: bool(shutil.which(name)) for name in ("ffprobe", "ffmpeg", "node", "npm", "swift")}
@@ -32,6 +64,10 @@ def main():
     tools["editroom"] = any(
         (folder / "Editroom.app").is_dir() for folder in
         (Path("/Applications"), Path.home() / "Applications"))
+    jy_installed, jy_version, jy_ready = _jianying_status()
+    tools["jianying"] = jy_installed
+    tools["jianying_version"] = jy_version
+    tools["jianying_mcp_ready"] = jy_ready
     catalog = search(source_root(), "all", "", 0)
     index = search(source_root(), "tools", "", 0)
     summary = {key: index[key] for key in ("snapshot_date", "tested", "benchmarks", "security_summary")
