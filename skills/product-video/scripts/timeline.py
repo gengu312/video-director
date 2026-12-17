@@ -287,6 +287,86 @@ def compile_anchored_timeline(draft, words, captions=None, audio_duration=None, 
     return validate_timeline(result)
 
 
+VAGUE_BUZZWORDS = (
+    "炫酷", "高级感", "质感拉满", "震撼", "大气", "赛博朋克", "丝滑流畅",
+    "sleek", "stunning", "cinematic", "breathtaking", "dynamic", "modern", "futuristic",
+)
+TEXT_ONLY_HINTS = {"text", "title", "slide", "card", "bullet", "quote", "typography", "ppt"}
+
+
+def lint_plan(data, max_shot_sec=8.0):
+    """Advisory pre-render check for slideshow/monotony risks on a validated timeline."""
+    fps = data["fps"]
+    shots = data["shots"]
+    events = data.get("events", [])
+    warnings = []
+
+    # 1. Long static-risk shots with no internal motion/beat events
+    for shot in shots:
+        dur = (shot["end"] - shot["start"]) / fps
+        if dur > max_shot_sec:
+            inner = [
+                ev for ev in events
+                if ev.get("type") in ("motion", "beat")
+                and shot["start"] < ev["frame"] < shot["end"]
+            ]
+            if not inner:
+                warnings.append(
+                    f"镜头 {shot['id']} 长达 {dur:.1f}s 且无内部 motion/beat 事件，易显拖沓或死帧"
+                )
+
+    # 2. Repetitive consecutive layouts/templates/transitions (when declared in props)
+    for field, label in (("layout", "布局"), ("template", "模板"), ("shotType", "景别"), ("transition", "转场")):
+        run_val = None
+        run_ids = []
+        for shot in shots:
+            val = shot.get("props", {}).get(field)
+            if isinstance(val, str) and val.strip():
+                norm = val.strip().casefold()
+                if norm == run_val:
+                    run_ids.append(shot["id"])
+                else:
+                    if len(run_ids) >= 3:
+                        warnings.append(f"连续 {len(run_ids)} 镜使用相同{label}({run_val}): {', '.join(run_ids)}")
+                    run_val = norm
+                    run_ids = [shot["id"]]
+            else:
+                if len(run_ids) >= 3:
+                    warnings.append(f"连续 {len(run_ids)} 镜使用相同{label}({run_val}): {', '.join(run_ids)}")
+                run_val = None
+                run_ids = []
+        if len(run_ids) >= 3:
+            warnings.append(f"连续 {len(run_ids)} 镜使用相同{label}({run_val}): {', '.join(run_ids)}")
+
+    # 3. Text-card / slideshow overreliance (only when shots >= 3 and layout/kind hints exist)
+    if len(shots) >= 3:
+        text_shots = []
+        for shot in shots:
+            props = shot.get("props", {})
+            kind = str(props.get("layout") or props.get("kind") or props.get("template") or "").strip().casefold()
+            has_media = any(props.get(k) for k in ("media", "src", "video", "image", "clip", "scene", "component"))
+            if kind in TEXT_ONLY_HINTS and not has_media:
+                text_shots.append(shot["id"])
+        ratio = len(text_shots) / len(shots)
+        if ratio >= 0.6:
+            warnings.append(
+                f"纯文字卡片占比过高({len(text_shots)}/{len(shots)} 镜)，存在 PPT 化风险，建议混入实拍/录屏/图示动作"
+            )
+
+    # 4. Hollow buzzwords in props without concrete visual subject/action
+    for shot in shots:
+        props = shot.get("props", {})
+        if not props:
+            continue
+        blob = " ".join(str(v) for v in props.values() if isinstance(v, str))
+        hits = [w for w in VAGUE_BUZZWORDS if w in blob.casefold()]
+        has_concrete = any(props.get(k) for k in ("subject", "action", "media", "src", "clip", "target"))
+        if hits and not has_concrete:
+            warnings.append(f"镜头 {shot['id']} 含空洞修饰词({', '.join(hits[:3])})，建议写明具体主体与画面动作")
+
+    return warnings
+
+
 def timestamp(frame, fps):
     seconds, milliseconds = divmod(round(frame * 1000 / fps), 1000)
     hours, remainder = divmod(seconds, 3600)
@@ -328,7 +408,15 @@ def main():
     parser.add_argument("--overwrite", action="store_true", help="允许覆盖 --out 已有文件")
     parser.add_argument("--srt", type=Path)
     parser.add_argument("--clicks", type=Path)
+    parser.add_argument("--lint-plan", action="store_true", help="渲染前检查分镜单调、过长无动效与 PPT 化风险（默认仅告警不阻断）")
+    parser.add_argument("--max-shot-sec", type=float, default=8.0, help="--lint-plan 单镜无内部事件告警阈值秒数（默认 8.0）")
+    parser.add_argument("--strict-lint", action="store_true", help="配合 --lint-plan 使用：发现告警时返回非零退出码")
     args = parser.parse_args()
+
+    if args.strict_lint and not args.lint_plan:
+        parser.error("--strict-lint 需要同时指定 --lint-plan")
+    if args.max_shot_sec <= 0:
+        parser.error("--max-shot-sec 必须为正数")
 
     if args.out and not args.words:
         parser.error("--out 需要同时提供 --words")
@@ -359,6 +447,15 @@ def main():
     if args.clicks:
         click_track(data, args.clicks)
     print(f"{len(data['shots'])} 镜头，{len(captions)} 条字幕，{data['durationFrames']/fps:.3f} 秒")
+    if args.lint_plan:
+        warnings = lint_plan(data, max_shot_sec=args.max_shot_sec)
+        if warnings:
+            for item in warnings:
+                print(f"[预检提示] {item}")
+            if args.strict_lint:
+                raise SystemExit(f"分镜预检发现 {len(warnings)} 项风险")
+        else:
+            print("[预检通过] 未发现明显单调或 PPT 化风险")
 
 
 if __name__ == "__main__":
