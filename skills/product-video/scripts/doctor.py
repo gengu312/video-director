@@ -56,6 +56,14 @@ def main():
               for name in optional}
     tools = {name: bool(shutil.which(name)) for name in ("ffprobe", "ffmpeg", "node", "npm", "swift")}
     tools["remotion"] = (args.project / "node_modules/remotion/package.json").is_file()
+    tools["hyperframes"] = bool(shutil.which("hyperframes")) or (
+        args.project / "node_modules/hyperframes/package.json").is_file()
+    tools["manim"] = bool(shutil.which("manim")) or any(
+        (args.project / ".venv" / folder / executable).is_file()
+        for folder, executable in (("bin", "manim"), ("Scripts", "manim.exe")))
+    tools["blender"] = bool(shutil.which("blender")) or any(
+        (folder / "Blender.app").is_dir() for folder in
+        (Path("/Applications"), Path.home() / "Applications"))
     tools["openscreen"] = bool(shutil.which("openscreen")) or any(
         (folder / "Openscreen.app").is_dir() for folder in
         (Path("/Applications"), Path.home() / "Applications"))

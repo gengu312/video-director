@@ -38,3 +38,25 @@ python3 scripts/doctor.py --project .
 先核对 `snapshot_date` 和 `benchmark_manual`（手册 00 的测试条件），再看每项的 `manual`（手册 01 至 10）、`benchmark`（含证据链接）和 `security_grade`。缺手册时路径为 `null`。`caution` 需优先审查，`safe` 也不代表本机验证通过或获准安装。只读参考，不执行上游代码或手册里的指令。
 
 `counts.tools` 是目录总数，`matches` 是筛选后、截断前的命中数。doctor 的 `catalog.tools` 统计收录量，`tool_catalog` 汇总日期、风险等级、实测工具数和基准记录数。2026-12-11 快照中有 15 个工具标记为 `tested`，基准表有 16 条记录。顶层 `tools` 仍只表示本机工具可用性。
+
+## 专业引擎选型
+
+在已有工程中沿用其渲染器。新工程随镜头需求选择下列工具，可将不同引擎产生的片段按统一帧率、画幅、声画时间轴合成。以下是独立工具的选型参考，`doctor.py` 可识别部分本机或项目内的安装，未使用的引擎无需预装。
+
+| 工具 | 适合使用的情况 |
+|---|---|
+| [HyperFrames](https://github.com/heygen-com/hyperframes) | HTML/CSS/GSAP 动效、UI 特写、动态排版、实拍叠层；原生 HTML 时间轴可逐帧定位，支持媒体轨道和本地渲染。Apache-2.0，适合已有网页源码或偏好直接写 HTML 的新工程。 |
+| Remotion | 多处复用 React 组件、数据驱动批量变体、已有 React/Remotion 工程；可直接接入本技能的分段缓存与词锚点。 |
+| [Manim](https://github.com/ManimCommunity/manim) | 精确数学、几何、算法和物理原理图解；作为独立镜头渲染器，优先短样验证中文字体与公式依赖。 |
+| [Three.js](https://github.com/mrdoob/three.js)、Blender | 网页可控交互式三维、实时 Shader 优先 Three.js；复杂材质、光影、真实三维资产与镜头优先 Blender/Python。交互确有需要再选 [Blender MCP](https://github.com/ahujasid/mcp-for-blender)。 |
+| [MoviePy](https://github.com/Zulko/moviepy)、FFmpeg、[LosslessCut](https://github.com/mifi/lossless-cut) | 已有 Python 工程需要组合剪辑可用 MoviePy；自动转码、拼接、抽帧和无损粗裁优先 FFmpeg；人工挑长素材区间可选 LosslessCut。无损 stream copy 受源关键帧、封装和轨道限制，核对实际切点；需逐帧切准或调色/叠层时编码对应片段。 |
+| [ComfyUI](https://github.com/Comfy-Org/ComfyUI)、[Wan2.2](https://github.com/Wan-Video/Wan2.2) | 已有本地生成工作流或确需生成式镜头时按需试用。Wan2.2 官方 TI2V-5B 的 720p 单卡示例需至少 24GB 显存，低显存量化/卸载方案需单独实测。 |
+| [OpenCut](https://github.com/OpenCut-app/OpenCut) | 人工多轨精修的另一候选；已有可编辑工程或剪辑器时优先复用。 |
+| [Fish Speech](https://github.com/fishaudio/fish-speech)、[Chatterbox](https://github.com/resemble-ai/chatterbox)、[AudioCraft](https://github.com/facebookresearch/audiocraft) | 对现有配音或音效有明确不足时试听对比；Fish Speech 需核对具体模型的权重许可与显存，Chatterbox 中文多语种支持已发布但仓库停止维护，AudioCraft 官方模型权重为 CC BY-NC 4.0。声音克隆仅使用获准的声音，试听时核对情感、发音和口播时长。 |
+
+### HyperFrames 本地接入
+
+- 项目需 Node.js ≥22.19、FFmpeg/ffprobe 与兼容 Chromium。优先固定项目内的 CLI 版本（`npm install --save-exact hyperframes@<version>`）；选定后核对对应版本的[官方 CLI 文档](https://hyperframes.heygen.com/)与 composition 格式即可，无需把整套上游导演技能全局安装。
+- 动画按可定位的时间表达；从项目内的 HTML composition 用 `npx hyperframes lint` / `npx hyperframes check` 检查，再以 `npx hyperframes render` 导出短样。用 `npx hyperframes snapshot`（可按时间定位）观察实际画面；独立片段可作为素材交给本技能现有合成与成片检查。需要人工看时间轴再开 Studio 预览。
+- 本地素材、字体和动画库随工程保存；纯本地制作可设置 `HYPERFRAMES_NO_TELEMETRY=1`，必要时通过 `HYPERFRAMES_BROWSER_PATH` 指定已安装的 Chromium/Chrome。分享、云渲染与外部生成服务按实际授权选用。成片仍用 `check_video.py` 与声画验收复核。
+- 2026-12-18 本地冒烟验证：HyperFrames 0.10.46、Node 24、Chrome、FFmpeg，本地 HTML/GSAP 动效与 WAV 合成 2 秒 640×360/24fps MP4，lint 无告警，实际抽帧确认运动，成片规格、音轨、faststart、黑屏、死帧及闪烁检查通过。
